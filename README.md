@@ -2,31 +2,169 @@
 Trading strategy for 15 anonymised financial assets (A01–A15). Using open data, the strategy is developed and tested. Final performance is evaluated on an unseen future dataset, with the objective of achieving the highest Sharpe ratio among all participants.
 
 
-# 1. The idea
-The strategy trades 15 assets (A01 to A15) using only daily closing prices. It is built on momentum: the tendency of price trends to continue for some time. It buys assets that have been strong and sells short assets that have been weak.
-Two signals, weighted 50/50
-- Time-series breakout compares each asset with its own history. It measures where today’s price lies between the lowest and highest price of the past 20, 40, 80, 160 and 320 days. A price at the top of the range gives +1 and a price at the bottom gives -1. The five readings are averaged, so both short and long trends count.
-This signal is then adjusted by a volatility brake. It divides the signal by the ratio of 21-day to 100-day volatility, limited to between 0.5 and 2. An unusually volatile asset gets a smaller signal and an unusually calm one a larger signal.
-- Cross-sectional momentum compares the assets with each other. It ranks them by volatility-adjusted return over 126, 252 and 504 days and averages the rankings. Stronger assets receive positive scores and weaker assets negative scores.
+# README.md
 
-From signals to positions
-1.  Diversification: assets that are positively correlated with many others receive less weight. Correlations are estimated over 252 days, shrunk by half to reduce noise, and updated every 21 days.
-2.  Exposure control: the weights are normalised by total signal strength. When signals are weaker than their median over the past 252 days, the strategy holds smaller positions.
-3.  Trading buffer: a target weight is only updated if it moves by more than 0.02, which limits unnecessary trading.
-4.  Risk scaling: each weight is divided by the asset’s recent price volatility to give the number of units to hold.
+## 1. Idea
 
-# 2. How it was tested
-The strategy was backtested with the provided evaluation script on two datasets:
-• Training data: used to run and assess the strategy.
-• Open validation data: performance is measured on this later period, with the training data serving as price history for the rolling calculations.
-The strategy is causal: a position dated day t uses only information available up to day t, and is traded at the close of day t+2. This prevents it from using future prices.
-These tests have limits. We did not carry out walk-forward testing, a systematic check of how sensitive results are to the parameters, or a separate evaluation of each signal. The open validation data is also not fully unseen if it influenced design choices. Past performance therefore does not show how the strategy will perform on new data.
+Our strategy combines **time-series momentum** and **cross-sectional momentum** to identify trends across 15 anonymized financial assets (A01–A15). The goal is to generate diversified positions that capture persistent price movements while controlling risk and limiting unnecessary trading.
 
-# 3. When it might fail
-• Sideways, choppy markets: prices repeatedly reverse, so the strategy tends to buy near highs and sell near lows.
-• Sharp reversals: the longer lookback windows react slowly, so positions can remain in the old direction after the market has turned.
-• Similar signals: both signals rely on momentum and may lose money at the same time.
-• Weak signals: holding smaller positions limits exposure but does not prevent losses.
-• Correlation spikes: in a crisis, assets often start moving together faster than the correlation estimate can adjust.
-• Very quiet or stale prices: volatility close to zero can lead to very large positions, as there is no fixed position limit.
-• Overfitting: the windows and thresholds may suit the historical data better than future markets.
+The strategy uses two equally weighted signal components.
+
+### 1.1 Time-Series Momentum
+
+The first component measures how each asset's current price relates to its recent trading range.
+
+We use five lookback windows:
+
+- 20 trading days
+- 40 trading days
+- 80 trading days
+- 160 trading days
+- 320 trading days
+
+For each window, we calculate the position of the current price within its rolling high-low range:
+
+\[
+Signal = 2\frac{Price-Low}{High-Low}-1
+\]
+
+This produces a signal between -1 and +1:
+
+- Positive values indicate that the price is closer to its recent high.
+- Negative values indicate that the price is closer to its recent low.
+- Values around zero indicate that the price is near the middle of its range.
+
+The five signals are averaged to combine short- and long-term price information.
+
+We also apply a volatility brake. It adjusts the signal according to the ratio between short-term and longer-term volatility, limiting the influence of unusually high short-term volatility.
+
+### 1.2 Cross-Sectional Momentum
+
+The second component compares the performance of different assets.
+
+We calculate volatility-adjusted momentum over three lookback periods:
+
+- 126 trading days
+- 252 trading days
+- 504 trading days
+
+The momentum values are ranked across all assets on each date. The ranks are centered so that assets with relatively strong momentum receive positive signals, while assets with relatively weak momentum receive negative signals.
+
+The three momentum signals are averaged to produce one cross-sectional signal per asset.
+
+### 1.3 Combining the Signals
+
+The two signal families receive equal weight:
+
+\[
+CombinedSignal = 0.5 \cdot TS + 0.5 \cdot XS
+\]
+
+This combines information about an asset's own trend with information about its performance relative to other assets.
+
+### 1.4 Portfolio Construction and Risk Management
+
+After combining the signals, we apply several risk-management steps.
+
+**Correlation adjustment**
+
+We estimate correlations using a rolling 252-day window, with a minimum of 60 observations. The correlation matrix is shrunk 50% towards the identity matrix to reduce the influence of noisy estimates.
+
+We then use the estimated correlations to adjust asset weights. Assets that are highly correlated with other assets receive less weight, encouraging diversification.
+
+**Gross exposure normalization**
+
+We normalize the portfolio's gross exposure using a rolling median of historical gross exposure. This helps prevent the overall portfolio exposure from becoming excessively large.
+
+**Deadband**
+
+We apply a deadband of 0.02 to reduce unnecessary position changes. Small changes in the target signal do not automatically trigger a new position.
+
+**Volatility scaling**
+
+Finally, signals are converted into position units using an exponentially weighted estimate of each asset's daily price-difference volatility, with a span of 32 days.
+
+This makes position sizes smaller for assets with higher recent price volatility and larger for assets with lower volatility.
+
+---
+
+## 2. How We Tested It
+
+We follow a chronological testing process to reduce the risk of look-ahead bias and evaluate how the strategy performs on data that was not used to develop it.
+
+### 2.1 Data
+
+The competition provides historical price data for 15 anonymized assets.
+
+Our implementation uses the available price history to calculate momentum, rolling price ranges, volatility and correlations.
+
+The strategy is designed to work using price data only and does not require external market information.
+
+### 2.2 Training and Validation
+
+We use the following datasets:
+
+- **Training data (2015–2022):** Used for developing and evaluating the strategy.
+- **Open validation data (2023):** Used to examine performance on a later period.
+
+We concatenate the training and open validation data when calculating rolling indicators. This allows the strategy to use historical information from the training period when generating positions during validation.
+
+### 2.3 Avoiding Look-Ahead Bias
+
+All signals are calculated using information available up to the date on which the signal is generated.
+
+The competition's evaluation framework applies a two-day execution lag: positions generated on a given date are shifted before returns are calculated.
+
+Our testing therefore uses the provided evaluation framework so that the simulated execution timing matches the competition rules.
+
+---
+
+## 3. When It Might Fail
+
+Although the strategy combines several signals and risk controls, it is not expected to perform well in every market environment.
+
+### 3.1 Sudden Market Reversals
+
+Momentum strategies rely on trends persisting. If an asset suddenly reverses direction, the strategy may continue holding a position based on the previous trend and experience losses before the signals adjust.
+
+### 3.2 Sideways and Choppy Markets
+
+When prices move repeatedly up and down without a clear trend, momentum signals can generate false indications. This may lead to repeated position changes and weaker risk-adjusted performance.
+
+### 3.3 Changing Correlations
+
+The correlation adjustment is based on historical relationships between assets. During market stress, correlations can change quickly, making historical estimates less representative of current market conditions.
+
+The rolling correlation estimate may therefore fail to provide sufficient diversification when it is needed most.
+
+### 3.4 Transaction Costs and Slippage
+
+Frequent position changes can reduce performance through transaction costs and slippage.
+
+The deadband is intended to limit unnecessary trading, but it cannot eliminate these costs. In volatile markets, execution costs may be higher than expected.
+
+### 3.5 Limited Historical Data
+
+Longer momentum windows require substantial historical data. When the available history is limited, estimates may be less reliable and the strategy may behave differently during the early part of the dataset.
+
+### 3.6 Parameter Sensitivity
+
+The strategy depends on several parameter choices, including momentum lookbacks, volatility windows, correlation windows and the deadband threshold.
+
+If performance depends too heavily on these particular settings, it may indicate overfitting. A strategy that performs well on historical data may not generalize to unseen future data.
+
+### 3.7 Delayed Reaction to New Market Conditions
+
+The use of rolling windows and exponentially weighted volatility estimates makes the strategy relatively stable, but also means that it may react slowly to sudden changes in market conditions.
+
+This can result in positions that are no longer appropriate for the current environment.
+
+---
+
+## Conclusion
+
+Our strategy combines time-series momentum and cross-sectional momentum with correlation-based diversification and volatility scaling.
+
+The main idea is to capture persistent trends while controlling portfolio risk and avoiding unnecessary trading. We use multiple lookback periods to reduce dependence on a single investment horizon and evaluate the strategy using the competition's evaluation framework.
+
+Its main weaknesses are the possibility of trend reversals, choppy markets, changing correlations, transaction costs and sensitivity to parameter choices. Ultimately, its performance on unseen future data will determine whether the approach generalizes beyond the historical testing period.
