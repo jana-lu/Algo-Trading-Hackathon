@@ -226,3 +226,4 @@ __marimo__/
 #our data
 open_validation.csv
 train.csv
+.venv/
