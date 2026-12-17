@@ -1,3 +1,6 @@
+# Algo-Trading-Hackathon
+Trading strategy for 15 anonymised financial assets (A01–A15). Using open data, the strategy is developed and tested. Final performance is evaluated on an unseen future dataset, with the objective of achieving the highest Sharpe ratio among all participants.
+
 # The idea
 
 The strategy trades 15 assets using only closing prices. It buys what has been going up and shorts what has been going down, blending two momentum signals:
@@ -8,12 +11,6 @@ The strategy trades 15 assets using only closing prices. It buys what has been g
 Assets that move with many others get less weight, small weight changes are ignored to limit trading, and more volatile assets get fewer units.
 
 Our improvement: when total signal strength is below its one-year median, the strategy now holds smaller positions instead of staying fully invested.
-
-# How it was tested
-
-We backtested it on the training data and the open validation data, using the training data as history for the latter. Positions use only information available up to that day and are traded two days later.
-
-The new rule improved the Sharpe ratio by about 1%. We also considered a minimum volatility level to prevent oversized positions, but it made no difference to the results.
 
 # When it might fail
 - Choppy markets: it repeatedly buys near highs and sells near lows.
