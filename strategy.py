@@ -169,12 +169,21 @@ def _compute_positions_numpy(
     # 4. Daily gross-risk normalization + deadband buffer
     target_risk = raw_sig * div_w
     gross_risk = np.nansum(np.abs(target_risk), axis=1, keepdims=True)
+
+    typical = pl.Series(gross_risk[:, 0]).rolling_median(252, min_samples=20).to_numpy()
+    denom = np.fmax(gross_risk, typical[:, None])
     norm_risk = np.divide(
+        target_risk,
+        denom,
+        out=np.zeros_like(target_risk),
+        where=denom > 1e-12,)
+        
+    """norm_risk = np.divide(
         target_risk,
         gross_risk,
         out=np.zeros_like(target_risk),
         where=gross_risk > 1e-12,
-    )
+    )"""
 
     buffered = np.zeros_like(norm_risk)
     buffered[0] = norm_risk[0]
@@ -183,6 +192,7 @@ def _compute_positions_numpy(
         buffered[t] = np.where(move, norm_risk[t], buffered[t - 1])
 
     # 5. Inverse EWM(32) dollar-diff volatility scaling
+    #vol_diff_ewm = np.fmax(vol_diff_ewm, 0.5 * vol_pct_100 * np.abs(P))
     safe_vol = np.where(np.isfinite(vol_diff_ewm) & (vol_diff_ewm > 1e-12), vol_diff_ewm, np.nan)
     positions = np.divide(buffered, safe_vol, out=np.zeros_like(buffered), where=~np.isnan(safe_vol))
     positions = np.nan_to_num(positions, nan=0.0, posinf=0.0, neginf=0.0)
